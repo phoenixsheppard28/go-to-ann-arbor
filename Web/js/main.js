@@ -1583,6 +1583,7 @@ async function initApp() {
   const orbitActions = document.getElementById('orbit-actions');
   const spacewalkButton = document.getElementById('btn-spacewalk');
   const spaceActions = document.getElementById('space-actions');
+  const spaceViewButton = document.getElementById('btn-space-view');
   const returnOrbitButton = document.getElementById('btn-return-orbit');
   const orbitState = { active: false, previousMode: null, previousCamera: null, previousZoom: 1 };
   let spaceScene = null;
@@ -1936,6 +1937,11 @@ async function initApp() {
     cameraSystem.spaceViewActive = false;
     if (spaceActions) spaceActions.hidden = true;
     if (orbitActions) orbitActions.hidden = false;
+  });
+  spaceViewButton?.addEventListener('click', () => {
+    if (!spaceScene?.active) return;
+    spaceScene.toggleView();
+    spaceViewButton.textContent = spaceScene.firstPerson ? 'Third-person view [V]' : 'First-person view [V]';
   });
 
   // 1 to 5 (the mode buttons, the bumpers): another way of getting around starts at its own view of the city, unless
@@ -3067,6 +3073,10 @@ async function initApp() {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
     if (isTypingInField(e) || mapSystem.isFullMapOpen || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (spaceScene?.active) {
+      if (e.code === 'KeyV') spaceViewButton?.click();
+      return;
+    }
     switch (e.code) {
       case 'Digit1':
         travelBy('person');

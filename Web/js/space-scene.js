@@ -101,27 +101,27 @@ function earthTexture() {
 function createSpaceScene(canvas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x030714);
-  const camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.1, 160);
+  const camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.1, 240);
   camera.position.set(0, 0, 15);
   camera.lookAt(0, 0, -12);
 
   const earthGroup = new THREE.Group();
-  earthGroup.position.set(0, 0, -12);
+  earthGroup.position.set(0, -48, -75);
   scene.add(earthGroup);
   const earth = new THREE.Mesh(
-    new THREE.SphereGeometry(9, 64, 48),
+    new THREE.SphereGeometry(65, 96, 64),
     new THREE.MeshStandardNodeMaterial({ map: earthTexture(), roughness: 1 })
   );
   earth.name = 'Earth';
   earthGroup.add(earth);
 
   const atmosphere = new THREE.Mesh(
-    new THREE.SphereGeometry(9.22, 48, 32),
+    new THREE.SphereGeometry(65.9, 64, 48),
     new THREE.MeshBasicNodeMaterial({ color: 0x479ed8, transparent: true, opacity: 0.11, depthWrite: false, side: THREE.BackSide })
   );
   earthGroup.add(atmosphere);
 
-  const cloudGeometry = new THREE.SphereGeometry(9.08, 64, 48);
+  const cloudGeometry = new THREE.SphereGeometry(65.3, 96, 64);
   const cloudCanvas = document.createElement('canvas');
   cloudCanvas.width = 1024;
   cloudCanvas.height = 512;
@@ -149,8 +149,8 @@ function createSpaceScene(canvas) {
   const starMatrix = new THREE.Matrix4();
   for (let index = 0; index < 110; index++) {
     const angle = index * 2.39996;
-    const radius = 27 + (index * 17 % 28);
-    starMatrix.makeTranslation(Math.cos(angle) * radius, Math.sin(angle) * radius, -22 - (index * 13 % 30));
+    const radius = 105 + (index * 17 % 70);
+    starMatrix.makeTranslation(Math.cos(angle) * radius, Math.sin(angle) * radius, -85 - (index * 13 % 70));
     stars.setMatrixAt(index, starMatrix);
   }
   stars.instanceMatrix.needsUpdate = true;
@@ -163,7 +163,7 @@ function createSpaceScene(canvas) {
   const astronaut = new THREE.Group();
   astronaut.position.copy(tetherAnchor).add(new THREE.Vector3(-1.5, 0, 0.8));
   const crowd = new PersonCrowd(1, { farDistance: Infinity, castShadow: false });
-  crowd.meshes.forEach((mesh) => scene.add(mesh));
+  crowd.meshes.forEach((mesh) => astronaut.add(mesh));
   const rig = new PersonRig({ seed: 4.2, scale: 1, girth: 1.02, hair: 0.18, armSwing: 1 });
   const helmet = new THREE.Group();
   helmet.add(new THREE.Mesh(new THREE.SphereGeometry(0.29, 24, 16), new THREE.MeshBasicNodeMaterial({ color: 0xc9e9ff, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide })));
@@ -171,9 +171,38 @@ function createSpaceScene(canvas) {
   rim.position.y = -0.16;
   rim.rotation.x = Math.PI / 2;
   helmet.add(rim);
-  scene.add(helmet);
+  astronaut.add(helmet);
   const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.54, 0.2), new THREE.MeshStandardNodeMaterial({ color: 0xb6c5c8, metalness: 0.45, roughness: 0.44 }));
-  scene.add(backpack);
+  astronaut.add(backpack);
+  const nozzles = new THREE.Group();
+  for (const side of [-1, 1]) {
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.09, 0.19, 12), new THREE.MeshStandardNodeMaterial({ color: 0x303841, metalness: 0.7 }));
+    nozzle.rotation.x = Math.PI / 2;
+    nozzle.position.set(side * 0.13, -0.13, -0.16);
+    nozzles.add(nozzle);
+  }
+  backpack.add(nozzles);
+  const exhaust = new THREE.Group();
+  const flameMaterial = new THREE.MeshBasicNodeMaterial({ color: 0x73cfff, transparent: true, opacity: 0.8, depthWrite: false });
+  for (const side of [-1, 1]) {
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.52, 12), flameMaterial);
+    flame.rotation.x = -Math.PI / 2;
+    flame.position.set(side * 0.13, -0.13, -0.52);
+    exhaust.add(flame);
+  }
+  exhaust.visible = false;
+  backpack.add(exhaust);
+  const thrusterLight = new THREE.PointLight(0x71cfff, 0, 3);
+  backpack.add(thrusterLight);
+  const plume = Array.from({ length: 24 }, () => {
+    const material = new THREE.MeshBasicNodeMaterial({ color: 0x8ddcff, transparent: true, opacity: 0, depthWrite: false });
+    const particle = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 4), material);
+    particle.visible = false;
+    scene.add(particle);
+    return { particle, age: 1 };
+  });
+  const plumeOrigin = new THREE.Vector3();
+  let plumeClock = 0, plumeIndex = 0;
   const headQuaternion = new THREE.Quaternion();
   const chestQuaternion = new THREE.Quaternion();
   const placeAttachment = (mesh, bone, quaternion, localOffset) => {
@@ -193,6 +222,7 @@ function createSpaceScene(canvas) {
   const tether = new THREE.Line(tetherGeometry, new THREE.LineBasicNodeMaterial({ color: 0xffd369 }));
   scene.add(tether);
   const velocity = new THREE.Vector3();
+  const rotation = new THREE.Euler(0, 0, 0, 'YXZ');
   const thrust = new THREE.Vector3();
   const offset = new THREE.Vector3();
   const keys = new Set();
@@ -202,7 +232,8 @@ function createSpaceScene(canvas) {
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
-  let yaw = 0, pitch = 0.18, distance = 24;
+  let yaw = 0, pitch = 0.3, distance = 14;
+  let firstPerson = false;
   let pointer = null;
   const onPointerDown = (event) => {
     if (!space.active || event.button !== 0) return;
@@ -220,54 +251,99 @@ function createSpaceScene(canvas) {
   const onWheel = (event) => {
     if (!space.active) return;
     event.preventDefault();
-    distance = THREE.MathUtils.clamp(distance + event.deltaY * 0.015, 16, 38);
+    distance = THREE.MathUtils.clamp(distance + event.deltaY * 0.015, 8, 24);
   };
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('wheel', onWheel, { passive: false });
-  const forward = new THREE.Vector3();
-  const right = new THREE.Vector3();
   const cameraTarget = new THREE.Vector3();
   const cameraDesired = new THREE.Vector3();
+  const viewDirection = new THREE.Vector3();
 
   const space = {
     scene, camera, craft, astronaut, earthGroup, active: false,
     get tetherDistance() { return astronaut.position.distanceTo(tetherAnchor); },
     tetherLimit,
+    get firstPerson() { return firstPerson; },
+    toggleView() { firstPerson = !firstPerson; },
     resize(width, height) {
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     },
     update(dt) {
-      earth.rotation.y += dt * 0.008;
-      clouds.rotation.y += dt * 0.012;
+      earth.rotation.y += dt * 0.015;
+      clouds.rotation.y += dt * 0.018;
 
-      camera.getWorldDirection(forward);
-      right.setFromMatrixColumn(camera.matrixWorld, 0);
-      thrust.copy(right).multiplyScalar(Number(keys.has('KeyD')) - Number(keys.has('KeyA')));
-      thrust.addScaledVector(forward, Number(keys.has('KeyW')) - Number(keys.has('KeyS')));
-      thrust.y += Number(keys.has('KeyE')) - Number(keys.has('KeyQ'));
-      if (thrust.lengthSq() > 0) thrust.normalize().multiplyScalar(3.5 * dt);
-      velocity.add(thrust).multiplyScalar(Math.exp(-1.8 * dt));
+      rotation.y += (Number(keys.has('KeyL')) - Number(keys.has('KeyJ'))) * 1.35 * dt;
+      rotation.x = THREE.MathUtils.clamp(rotation.x + (Number(keys.has('KeyI')) - Number(keys.has('KeyK'))) * 1.35 * dt, -1.45, 1.45);
+      rotation.z += (Number(keys.has('KeyO')) - Number(keys.has('KeyU'))) * 1.35 * dt;
+      astronaut.quaternion.setFromEuler(rotation);
+
+      thrust.set(Number(keys.has('KeyD')) - Number(keys.has('KeyA')),
+        Number(keys.has('KeyE')) - Number(keys.has('KeyQ')),
+        Number(keys.has('KeyS')) - Number(keys.has('KeyW')));
+      const firing = thrust.lengthSq() > 0;
+      if (firing) thrust.normalize().applyQuaternion(astronaut.quaternion).multiplyScalar(4.5 * dt);
+      velocity.add(thrust);
+      if (keys.has('KeyR')) {
+        offset.copy(astronaut.position).sub(tetherAnchor);
+        if (offset.lengthSq() > 0.01) velocity.addScaledVector(offset.normalize(), -6 * dt);
+      }
+      velocity.multiplyScalar(Math.exp(-1.5 * dt));
       astronaut.position.addScaledVector(velocity, dt);
       offset.copy(astronaut.position).sub(tetherAnchor);
       if (offset.length() > tetherLimit) {
-        astronaut.position.copy(tetherAnchor).add(offset.normalize().multiplyScalar(tetherLimit));
+        offset.normalize();
+        astronaut.position.copy(tetherAnchor).addScaledVector(offset, tetherLimit);
         velocity.addScaledVector(offset, -Math.max(0, velocity.dot(offset)));
       }
+      exhaust.visible = firing;
+      if (firing) exhaust.scale.z = 0.8 + 0.2 * Math.sin(performance.now() * 0.05);
+      thrusterLight.intensity = firing ? 1.5 : 0;
       tetherPositions.set([tetherAnchor.x, tetherAnchor.y, tetherAnchor.z, astronaut.position.x, astronaut.position.y + 0.2, astronaut.position.z]);
       tetherGeometry.attributes.position.needsUpdate = true;
-      const heading = Math.atan2(-forward.x, -forward.z);
-      rig.skydive(dt, astronaut.position.x, astronaut.position.y, astronaut.position.z, heading, 0, 0, 0, 0.6);
+      rig.skydive(dt, 0, 0, 0, 0, 0, 0, 0, 0.6);
       crowd.begin();
       crowd.add(rig, 0);
       crowd.end();
       placeAttachment(helmet, PERSON_BONES.HEAD, headQuaternion, new THREE.Vector3(0, 0.06, 0));
       placeAttachment(backpack, PERSON_BONES.CHEST, chestQuaternion, new THREE.Vector3(0, 0, -0.34));
+      astronaut.updateMatrixWorld(true);
+      for (const puff of plume) {
+        if (puff.age >= 1) continue;
+        puff.age = Math.min(1, puff.age + dt * 3);
+        puff.particle.position.addScaledVector(velocity, dt * 0.2);
+        puff.particle.scale.setScalar(1 + puff.age * 2);
+        puff.particle.material.opacity = (1 - puff.age) * 0.65;
+        puff.particle.visible = puff.age < 1;
+      }
+      plumeClock += dt;
+      if (firing && plumeClock > 0.035) {
+        plumeClock = 0;
+        const puff = plume[plumeIndex++ % plume.length];
+        backpack.localToWorld(plumeOrigin.set((plumeIndex % 2 ? -1 : 1) * 0.13, -0.13, -0.55));
+        puff.particle.position.copy(plumeOrigin);
+        puff.particle.scale.setScalar(1);
+        puff.particle.material.opacity = 0.65;
+        puff.particle.visible = true;
+        puff.age = 0;
+      }
 
-      cameraTarget.copy(earthGroup.position).lerp(astronaut.position, 0.3);
+      if (firstPerson) {
+        crowd.meshes.forEach((mesh) => { mesh.visible = false; });
+        helmet.visible = false;
+        backpack.visible = false;
+        camera.position.copy(astronaut.position).add(new THREE.Vector3(0, 0.68, 0).applyQuaternion(astronaut.quaternion));
+        viewDirection.set(0, 0, -1).applyEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')).applyQuaternion(astronaut.quaternion);
+        camera.lookAt(cameraTarget.copy(camera.position).add(viewDirection));
+        return;
+      }
+
+      helmet.visible = true;
+      backpack.visible = true;
+      cameraTarget.copy(astronaut.position);
       cameraDesired.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       cameraDesired.multiplyScalar(distance).add(cameraTarget);
       camera.position.lerp(cameraDesired, 1 - Math.exp(-dt * 5));
