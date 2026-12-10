@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { PersonCrowd, PersonRig, PERSON_BONES } from './pedestrians.js';
 import { createSpaceStation } from './space-station.js';
+import { createSolarSystem } from './solar-system.js';
 
 function earthTexture() {
   const canvas = document.createElement('canvas');
@@ -101,7 +102,7 @@ function earthTexture() {
 function createSpaceScene(canvas) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x030714);
-  const camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.1, 240);
+  const camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.1, 500);
   camera.position.set(0, 0, 15);
   camera.lookAt(0, 0, -12);
 
@@ -155,6 +156,7 @@ function createSpaceScene(canvas) {
   }
   stars.instanceMatrix.needsUpdate = true;
   scene.add(stars);
+  const solarSystem = createSolarSystem(scene, earthGroup);
 
   const craft = createSpaceStation();
   scene.add(craft);
@@ -162,6 +164,7 @@ function createSpaceScene(canvas) {
 
   const astronaut = new THREE.Group();
   astronaut.position.copy(tetherAnchor).add(new THREE.Vector3(-1.5, 0, 0.8));
+  scene.add(astronaut);
   const crowd = new PersonCrowd(1, { farDistance: Infinity, castShadow: false });
   crowd.meshes.forEach((mesh) => astronaut.add(mesh));
   const rig = new PersonRig({ seed: 4.2, scale: 1, girth: 1.02, hair: 0.18, armSwing: 1 });
@@ -215,7 +218,7 @@ function createSpaceScene(canvas) {
     mesh.scale.setScalar(pose[index + 7]);
   };
 
-  const tetherLimit = 6;
+  const tetherLimit = 32;
   const tetherPositions = new Float32Array(6);
   const tetherGeometry = new THREE.BufferGeometry();
   tetherGeometry.setAttribute('position', new THREE.BufferAttribute(tetherPositions, 3));
@@ -275,6 +278,7 @@ function createSpaceScene(canvas) {
     update(dt) {
       earth.rotation.y += dt * 0.015;
       clouds.rotation.y += dt * 0.018;
+      solarSystem.update(dt);
 
       rotation.y += (Number(keys.has('KeyL')) - Number(keys.has('KeyJ'))) * 1.35 * dt;
       rotation.x = THREE.MathUtils.clamp(rotation.x + (Number(keys.has('KeyI')) - Number(keys.has('KeyK'))) * 1.35 * dt, -1.45, 1.45);
