@@ -96,6 +96,7 @@ class CameraSystem {
     canvas.style.touchAction = 'none';
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (this.spaceViewActive) return;
       if (e.button !== 0 || pointers.size >= 2) return;
       // Only two touch pointers may share a gesture; mouse and pen drags stay independent.
       if (pointers.size && (e.pointerType !== 'touch' || pointers.values().next().value.type !== 'touch')) return;
@@ -107,6 +108,7 @@ class CameraSystem {
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (this.spaceViewActive) return;
       const pointer = pointers.get(e.pointerId);
       if (!pointer) return;
       e.preventDefault();
@@ -147,6 +149,7 @@ class CameraSystem {
     });
 
     canvas.addEventListener('wheel', (e) => {
+      if (this.spaceViewActive) return;
       e.preventDefault();
       this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + e.deltaY * 0.001));
     }, { passive: false });
@@ -164,9 +167,9 @@ class CameraSystem {
 
   applyGamepadInput(lookX, lookY, zoom, dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
-    if (this.activePresetId !== 'chase' && this.activePresetId !== 'pov') return;
+    if (!this.orbitView && this.activePresetId !== 'chase' && this.activePresetId !== 'pov') return;
     // POV uses the orbit angles, but only chase renders a zoomed camera distance.
-    if (this.activePresetId !== 'chase') zoom = 0;
+    if (!this.orbitView && this.activePresetId !== 'chase') zoom = 0;
     if (!lookX && !lookY && !zoom) return;
     this.orbitYawOffset -= lookX * 2.0 * dt;
     this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + lookY * 1.25 * dt));
@@ -445,6 +448,25 @@ class CameraSystem {
     return true;
   }
 
+  updateOrbitView(dt) {
+    const distance = 9000 * this.zoomMultiplier;
+    const angle = Math.max(0.08, Math.min(0.85, 0.35 + this.orbitPitchOffset));
+    const centerX = 600, centerZ = 1200;
+    this._desiredPos.set(
+      centerX + Math.sin(this.orbitYawOffset) * Math.sin(angle) * distance,
+      Math.cos(angle) * distance,
+      centerZ + Math.cos(this.orbitYawOffset) * Math.sin(angle) * distance
+    );
+    this._desiredLook.set(centerX, 0, centerZ);
+
+    const blend = this.initialized ? 1 - Math.exp(-dt * 2.5) : 1;
+    this.currentPos.lerp(this._desiredPos, blend);
+    this.currentLookAt.lerp(this._desiredLook, blend);
+    this.camera.position.copy(this.currentPos);
+    this.camera.lookAt(this.currentLookAt);
+    this.initialized = true;
+  }
+
   updateFlyover(dt) {
     const f = this.flyover;
     if (!f) return false;
@@ -652,6 +674,8 @@ class CameraSystem {
     const entity = this.controllerManager.getActiveEntity();
     const desiredPos = this._desiredPos;
     const desiredLook = this._desiredLook;
+
+    if (this.orbitView) { this.updateOrbitView(dt); return; }
 
     if (this.userOrbitTimer > 0 && !this.isDragging) {
       this.userOrbitTimer = Math.max(0, this.userOrbitTimer - dt);

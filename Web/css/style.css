@@ -897,6 +897,23 @@ body.hud-minimized .icon-show {
   box-shadow: none;
 }
 
+.orbit-actions:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 10px 8px 16px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.orbit-actions button {
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--taxi);
+  color: var(--taxi-ink);
+  font-weight: 700;
+}
+
 /* ------------------------------------------------------------------------------------------------------------------
    Bottom right: speed cluster & camera switcher
    ------------------------------------------------------------------------------------------------------------------ */

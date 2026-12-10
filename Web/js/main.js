@@ -48,6 +48,7 @@ import { FishingPlay } from './fishing-play.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { createSecondPlayer, createSplitView } from './split-screen.js';
 import { CameraSystem, CAMERA_PRESETS } from './cameras.js';
+import { createSpaceScene } from './space-scene.js';
 import { LightingSystem, sunTimes } from './lighting.js';
 import { createKnockdowns } from './knockdowns.js';
 import { createHydrantSpray } from './hydrant-spray.js';
@@ -1579,13 +1580,21 @@ async function initApp() {
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
   const elControlsHint = document.getElementById('hud-controls-hint');
+  const orbitActions = document.getElementById('orbit-actions');
+  const spacewalkButton = document.getElementById('btn-spacewalk');
+  const spaceActions = document.getElementById('space-actions');
+  const returnOrbitButton = document.getElementById('btn-return-orbit');
+  const orbitState = { active: false, previousMode: null, previousCamera: null, previousZoom: 1 };
+  let spaceScene = null;
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
-      const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak'];
-      travelBy(modes[(modes.indexOf(controllerManager.activeMode) + step + modes.length) % modes.length]);
+      const modes = ['person', 'car', 'cyclist', 'helicopter', 'kayak', 'orbit'];
+      const current = orbitState.active ? 'orbit' : controllerManager.activeMode;
+      travelBy(modes[(modes.indexOf(current) + step + modes.length) % modes.length]);
     },
+    isOrbitActive: () => orbitState.active,
     onCycleCamera: cycleCamera,
-    onGetInOut: getInOrOut,
+    onGetInOut: () => orbitState.active ? spacewalkButton?.click() : getInOrOut(),
     onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
     onCloseMap: () => mapSystem.toggleFullMap(false),
     onMapInput: (input, dt) => mapSystem.gamepad(input, dt),
@@ -1618,6 +1627,7 @@ async function initApp() {
   function fitCameras() {
     const two = split.drawn;
     cameraSystem.onResize(two ? stage.w / 2 : stage.w, stage.h, FILLS && !two);
+    spaceScene?.resize(stage.w, stage.h);
     split.second?.cs.onResize(stage.w / 2, stage.h);
   }
 
@@ -1659,6 +1669,9 @@ async function initApp() {
     // View: into the toolbar (gamepad-controls.js)
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
+  controlHints.orbit = [{ keys: ['Drag'], pad: [STICK.RIGHT], does: 'Rotate view' },
+    { keys: ['Scroll'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Zoom' },
+    { pad: [BUTTON.X], does: 'Spacewalk' }];
   // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
   // swing is held to fill the meter and let go to hit
   controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
@@ -1829,6 +1842,8 @@ async function initApp() {
   }
 
   function selectMode(mode) {
+    if (mode === 'orbit') { enterOrbit(); return; }
+    if (orbitState.active) leaveOrbit();
     // (a landmark's flyover doesn't follow the player into another vehicle)
     endChampionFlyover();
     selectingMode = true;
@@ -1844,28 +1859,91 @@ async function initApp() {
   // the page's half of a change of mode (buttons, hints, touch and pad controls), also for the changes the controller
   // makes on its own: thrown off a bike, knocked off by a car (controllers.js setMode)
   let selectingMode = false;
-  controllerManager.onModeChange = (mode) => { if (!selectingMode) showMode(mode); };
+  controllerManager.onModeChange = (mode) => {
+    if (selectingMode) return;
+    if (orbitState.active) leaveOrbit();
+    else showMode(mode);
+  };
   function showMode(mode) {
-    touchControls.setMode(controllerManager.activeMode);
+    touchControls.setMode(mode === 'orbit' ? controllerManager.activeMode : mode);
     gamepadControls.reset();
     modeButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-mode') === mode);
     });
     document.body.dataset.mode = mode;
+    if (orbitActions) orbitActions.hidden = mode !== 'orbit';
     placeModeIndicator();
     // the touch bar's first button shows how the player travels now, its list which one
     const modeIcon = document.querySelector(`#mode-switch [data-mode="${mode}"] use`)?.getAttribute('href');
     if (modeIcon) document.querySelector('#cb-mode use')?.setAttribute('href', modeIcon);
     document.querySelectorAll('.pop-mode').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
     const ent = controllerManager.getActiveEntity();
-    if (elMode) setDialName(ent.label);
+    if (elMode) setDialName(mode === 'orbit' ? 'Orbit view' : ent.label);
+    if (mode === 'orbit' && elCamera) elCamera.textContent = 'Orbit view';
     jumpOut = false;
     renderControlHints(mode);
   }
 
+  function enterOrbit() {
+    if (orbitState.active) return;
+
+    orbitState.previousMode = controllerManager.activeMode;
+    orbitState.previousCamera = cameraSystem.activePresetId;
+    orbitState.previousZoom = cameraSystem.zoomMultiplier;
+    orbitState.active = true;
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = true;
+    touchControls.setEnabled(false);
+    cameraSystem.resetOrbit();
+    cameraSystem.setFov(50);
+    cameraSystem.orbitView = true;
+    showMode('orbit');
+  }
+
+  function leaveOrbit() {
+    if (!orbitState.active) return;
+
+    if (spaceScene) spaceScene.active = false;
+    cameraSystem.spaceViewActive = false;
+    if (spaceActions) spaceActions.hidden = true;
+    orbitState.active = false;
+    cameraSystem.orbitView = false;
+    cameraSystem.zoomMultiplier = orbitState.previousZoom;
+    cameraSystem.setCameraPreset(orbitState.previousCamera || 'chase');
+    controllerManager.keysSuspended = mapSystem.isFullMapOpen;
+    touchControls.setEnabled(!mapSystem.isFullMapOpen);
+    if (elCamera) elCamera.textContent = cameraSystem.getActivePreset().name;
+    showMode(controllerManager.activeMode);
+  }
+
+  spacewalkButton?.addEventListener('click', () => {
+    if (orbitState.active) document.dispatchEvent(new Event('spacewalk-request'));
+  });
+  document.addEventListener('spacewalk-request', () => {
+    if (!orbitState.active || spaceScene?.active) return;
+
+    spaceScene ??= createSpaceScene(renderer.domElement);
+    spaceScene.resize(stage.w, stage.h);
+    spaceScene.active = true;
+    cameraSystem.spaceViewActive = true;
+    if (orbitActions) orbitActions.hidden = true;
+    if (spaceActions) spaceActions.hidden = false;
+  });
+  returnOrbitButton?.addEventListener('click', () => {
+    if (!spaceScene?.active) return;
+
+    spaceScene.active = false;
+    cameraSystem.spaceViewActive = false;
+    if (spaceActions) spaceActions.hidden = true;
+    if (orbitActions) orbitActions.hidden = false;
+  });
+
   // 1 to 5 (the mode buttons, the bumpers): another way of getting around starts at its own view of the city, unless
   // it's already close by (the car the player just stepped out of), when the player simply takes it
   function travelBy(mode) {
+    if (mode === 'orbit') { enterOrbit(); return; }
+    if (orbitState.active) leaveOrbit();
+
     const cm = controllerManager;
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
     if (mode === cm.activeMode || !cm.entities[mode]) { selectMode(mode); return; }
@@ -2462,6 +2540,7 @@ async function initApp() {
   }
 
   function selectCamera(camId, snap = false) {
+    if (orbitState.active) leaveOrbit();
     cameraSystem.setCameraPreset(camId, snap);
     cameraButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.getAttribute('data-camera') === camId);
@@ -2926,8 +3005,8 @@ async function initApp() {
       mapOpenedAt = open ? performance.now() : null;
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
-      controllerManager.keysSuspended = open;
-      touchControls.setEnabled(!open);
+      controllerManager.keysSuspended = open || orbitState.active;
+      touchControls.setEnabled(!open && !orbitState.active);
       gamepadControls.setEnabled(!open);
       const mapHint = document.getElementById('fullmap-hover-info');
       if (open && touchControls.available && mapHint) {
@@ -2983,7 +3062,7 @@ async function initApp() {
     cleanViewOnTouch();
   }
 
-  // Global keyboard shortcuts for modes (1-5), getting in and out (F), cameras (V / 6-0), and HUD (H)
+  // Global keyboard shortcuts for modes (1-6), getting in and out (F), cameras (V / 7-0), and HUD (H)
   window.addEventListener('keydown', (e) => {
     // (with the full map over the city its keys are the map's; a held key's repeats and Cmd, Ctrl or Option with a key
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
@@ -3005,7 +3084,7 @@ async function initApp() {
         travelBy('kayak');
         break;
       case 'Digit6':
-        selectCamera('chase', true);
+        travelBy('orbit');
         break;
       case 'Digit7':
         selectCamera('action', true);
@@ -3020,7 +3099,8 @@ async function initApp() {
         selectCamera('stateLiberty', true);
         break;
       case 'KeyF':
-        getInOrOut();
+        if (orbitState.active) spacewalkButton?.click();
+        else getInOrOut();
         break;
       case 'KeyV':
         cycleCamera(e.shiftKey ? -1 : 1);
@@ -3479,6 +3559,16 @@ async function initApp() {
     frameAt = profAt;
     const dt = Math.min(Math.max(f.dt, 0.001), 0.05);
     elapsed += dt;
+    if (spaceScene?.active) {
+      spaceScene.update(dt);
+      const tetherDistance = document.getElementById('space-tether-distance');
+      if (tetherDistance) tetherDistance.textContent = spaceScene.tetherDistance.toFixed(1);
+      renderer.setMRT(null);
+      renderer.setRenderTarget(null);
+      renderer.render(spaceScene.scene, spaceScene.camera);
+      return;
+    }
+
     tickNotice(dt);
     tickTowHold(dt);
     watchDate();
@@ -3651,7 +3741,7 @@ async function initApp() {
     mark('animals');
     // the dial's name follows whatever the player is in, however they got into it
     const dialLabel = controllerManager.getActiveEntity()?.label;
-    if (elMode && dialLabel && dialLabel !== elMode.dataset.label) setDialName(dialLabel);
+    if (elMode && dialLabel && !orbitState.active && dialLabel !== elMode.dataset.label) setDialName(dialLabel);
     const kayak = controllerManager.entities.kayak;
     if (kayak.strokes !== heardStrokes) {
       heardStrokes = kayak.strokes;
@@ -3882,7 +3972,7 @@ async function initApp() {
       // the gear and revs only for an engine that turns wheels (not the helicopter, the kayak, a hoverboard or a bicycle)
       const geared = dialMode === 'car' && ent.gears !== false ? '1' : '';
       if (document.body.dataset.geared !== geared) document.body.dataset.geared = geared;
-      if (document.body.dataset.mode !== dialMode) document.body.dataset.mode = dialMode;
+      if (!orbitState.active && document.body.dataset.mode !== dialMode) document.body.dataset.mode = dialMode;
       const mphExact = (dialMode === 'kayak' ? ent.groundSpeed || 0 : Math.abs(ent.speed)) * 2.237;
       const mph = Math.round(mphExact);
       if (elSpeed && mph !== hud.shownMph) { hud.shownMph = mph; elSpeed.textContent = String(mph); }
@@ -4026,7 +4116,7 @@ async function initApp() {
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
-    dispose() { stopFilling?.(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
+    dispose() { stopFilling?.(); spaceScene?.dispose(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); groundShade.group.removeFromParent(); groundShade.dispose(); split.second?.dispose(); split.view?.dispose(); document.body.classList.remove('split');
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }

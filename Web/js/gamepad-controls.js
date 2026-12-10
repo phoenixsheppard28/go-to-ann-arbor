@@ -288,6 +288,14 @@ class GamepadControls {
     if (siren) this.callbacks.onSiren?.();
     if (radio) this.callbacks.onRadio?.(radio);
 
+    if (this.callbacks.isOrbitActive?.()) {
+      this.controller.clearGamepadInput();
+      const look = stick(pad, 2);
+      const zoom = buttonValue(pad, 7) - buttonValue(pad, 6);
+      this.camera.applyGamepadInput(look.x, look.y, zoom, Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0);
+      return;
+    }
+
     const mode = this.controller.activeMode;
     const driving = mode === 'car' || mode === 'cyclist';
     const movement = driving ? { x: steeringAxis(pad, pad.axes?.[0]), y: 0 } : stick(pad, 0);
